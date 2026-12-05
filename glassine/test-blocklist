@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: BSD-3-Clause
+#
+# Host test of the block-list hand-off checks (QcomModulePkg/Application/
+# LinuxLoader/BlocklistParse.c): the record of GlassineOS/boot docs/blocklist.md
+# and the SHA-256. Needs a C compiler (cc), nothing else.
+set -euo pipefail
+REPO="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
+OUT="$(mktemp -d)"
+trap 'rm -rf "$OUT"' EXIT
+cc -std=c99 -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -DGLASSINE_HOST_TEST \
+    -I "$REPO/glassine/test" -I "$REPO/QcomModulePkg/Application/LinuxLoader" \
+    "$REPO/QcomModulePkg/Application/LinuxLoader/BlocklistParse.c" \
+    "$REPO/glassine/test/blocklist-test.c" -o "$OUT/blocklist-test"
+"$OUT/blocklist-test"

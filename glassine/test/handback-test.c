@@ -43,11 +43,12 @@ static char *WithCrc (CONST char *Body)
   return B;
 }
 
+static char Rec[65];
 static HB_BOOT Parse (CONST char *Text, char Id[17])
 {
   static UINT8 D[16384];
   UINTN N = Data (D, Text);
-  return HandbackParse (D, N, Crc32, Id);
+  return HandbackParse (D, N, Crc32, Id, Rec);
 }
 
 /* A region table as the installer writes it; Regions: Count of {name, offset, size}. */
@@ -101,27 +102,46 @@ int main (void)
   CHECK (Parse (WithCrc ("format=1\nboot=recovery\nwhy=limit\n"), Id) == HB_RECOVERY, "recovery");
   CHECK (Parse (WithCrc ("format=1\nboot=set:0123456789abcdef\nset_rec=\nwhy=request\n"), Id) == HB_SET &&
          strcmp (Id, "0123456789abcdef") == 0, "set");
+  /* set_rec: empty, or 64 lower-case hex digits, once. */
+  {
+    static CONST char H64[] = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+    char B[512];
+    snprintf (B, sizeof B, "format=1\nboot=set:0123456789abcdef\nset_rec=%s\nwhy=request\n", H64);
+    CHECK (Parse (WithCrc (B), Id) == HB_SET && strcmp (Rec, H64) == 0, "set_rec");
+    CHECK (Parse (WithCrc ("format=1\nboot=set:0123456789abcdef\nwhy=request\n"), Id) == HB_SET && Rec[0] == 0,
+           "no set_rec key");
+    snprintf (B, sizeof B, "format=1\nboot=set:0123456789abcdef\nset_rec=%s\nset_rec=%s\n", H64, H64);
+    CHECK (Parse (WithCrc (B), Id) == HB_FLOOR, "set_rec twice");
+    snprintf (B, sizeof B, "format=1\nboot=set:0123456789abcdef\nset_rec=%.63s\n", H64);
+    CHECK (Parse (WithCrc (B), Id) == HB_FLOOR, "set_rec 63 digits");
+    snprintf (B, sizeof B, "format=1\nboot=set:0123456789abcdef\nset_rec=%.63sG\n", H64);
+    CHECK (Parse (WithCrc (B), Id) == HB_FLOOR, "set_rec not hex");
+    snprintf (B, sizeof B, "format=1\nboot=recovery\nset_rec=zz\n");
+    CHECK (Parse (WithCrc (B), Id) == HB_RECOVERY, "set_rec is only read for set:");
+    CHECK (Parse (WithCrc ("format=1\nboot=set:0123456789abcdeF\n"), Id) == HB_FLOOR, "upper-case id");
+    CHECK (Parse (WithCrc ("format=1\nboot=set:0123456789abcde\n"), Id) == HB_FLOOR, "short id");
+  }
   CHECK (Parse (WithCrc ("format=1\nfuture=1\nboot=recovery\ncmdline_add=glassine.deploy.once=x\n"), Id) == HB_RECOVERY,
          "unknown keys are ignored");
 
   /* Everything else is the floor. */
-  CHECK (HandbackParse (NULL, 0, Crc32, Id) == HB_FLOOR, "no data");
+  CHECK (HandbackParse (NULL, 0, Crc32, Id, Rec) == HB_FLOOR, "no data");
   N = Data (D, WithCrc ("format=1\nboot=recovery\n"));
-  CHECK (HandbackParse (D, 20, Crc32, Id) == HB_FLOOR, "short");
-  CHECK (HandbackParse (D, 35, Crc32, Id) == HB_FLOOR, "prefix only, cut");
+  CHECK (HandbackParse (D, 20, Crc32, Id, Rec) == HB_FLOOR, "short");
+  CHECK (HandbackParse (D, 35, Crc32, Id, Rec) == HB_FLOOR, "prefix only, cut");
   D[0] = 'X';
-  CHECK (HandbackParse (D, N, Crc32, Id) == HB_FLOOR, "prefix");
+  CHECK (HandbackParse (D, N, Crc32, Id, Rec) == HB_FLOOR, "prefix");
   N = Data (D, WithCrc ("format=1\nboot=recovery\n"));
   D[2 * 17] = 1;
-  CHECK (HandbackParse (D, N, Crc32, Id) == HB_FLOOR, "prefix zero");
+  CHECK (HandbackParse (D, N, Crc32, Id, Rec) == HB_FLOOR, "prefix zero");
   N = Data (D, WithCrc ("format=1\nboot=recovery\n"));
   D[36 + 14] ^= 1;
-  CHECK (HandbackParse (D, N, Crc32, Id) == HB_FLOOR, "a flipped byte");
+  CHECK (HandbackParse (D, N, Crc32, Id, Rec) == HB_FLOOR, "a flipped byte");
   {
     static UINT8 Big[36 + 4097 + 64];
     UINTN M = Data (Big, WithCrc ("format=1\nboot=recovery\n"));
     memset (Big + M, '\n', sizeof Big - M);
-    CHECK (HandbackParse (Big, 36 + 4097, Crc32, Id) == HB_FLOOR, "too long");
+    CHECK (HandbackParse (Big, 36 + 4097, Crc32, Id, Rec) == HB_FLOOR, "too long");
   }
   CHECK (Parse ("format=1\nboot=recovery\n", Id) == HB_FLOOR, "no crc line");
   CHECK (Parse ("format=1\nboot=recovery\ncrc32=00000000\n", Id) == HB_FLOOR, "wrong crc");
@@ -150,13 +170,13 @@ int main (void)
   CHECK (Parse (WithCrc ("format=1\nboot=recovery\r\n"), Id) == HB_FLOOR, "carriage return");
   N = Data (D, WithCrc ("format=1\nboot=recovery\n"));
   D[N++] = 0;
-  CHECK (HandbackParse (D, N, Crc32, Id) == HB_FLOOR, "a zero after the answer");
+  CHECK (HandbackParse (D, N, Crc32, Id, Rec) == HB_FLOOR, "a zero after the answer");
   N = Data (D, WithCrc ("format=1\nboot=recovery\n"));
-  CHECK (HandbackParse (D, N - 1, Crc32, Id) == HB_FLOOR, "no final newline");
+  CHECK (HandbackParse (D, N - 1, Crc32, Id, Rec) == HB_FLOOR, "no final newline");
   /* Every cut of a good answer is the floor. */
   N = Data (D, WithCrc ("format=1\nboot=recovery\nwhy=limit\n"));
   for (UINTN Cut = 0; Cut < N; Cut++)
-    CHECK (HandbackParse (D, Cut, Crc32, Id) == HB_FLOOR, "cut at %zu", Cut);
+    CHECK (HandbackParse (D, Cut, Crc32, Id, Rec) == HB_FLOOR, "cut at %zu", Cut);
   /* Random bytes never ask for the recovery. */
   srand (1);
   for (int R = 0; R < 200000; R++) {
@@ -164,7 +184,7 @@ int main (void)
     Data (D, "");
     for (UINTN I = 36; I < M; I++)
       D[I] = (UINT8)(rand () % 3 == 0 ? '\n' : rand ());
-    CHECK (HandbackParse (D, M, Crc32, Id) == HB_FLOOR, "random %d", R);
+    CHECK (HandbackParse (D, M, Crc32, Id, Rec) == HB_FLOOR, "random %d", R);
   }
 
   /* The loader image header (core/src/raw.rs, loader_header). */

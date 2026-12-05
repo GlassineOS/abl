@@ -17,8 +17,9 @@
  * boots the Android slot (boot_a) at this start only; the caller does that
  * without writing a slot attribute (LinuxLoader.c). "baseline" and every
  * failure boot boot_b. "set:<id>" names a kernel set from the block-list
- * hand-off (GlassineOS/boot docs/blocklist.md); this build has no block-list
- * reader yet, so it is logged and boot_b boots. cmdline_add is ignored.
+ * hand-off (GlassineOS/boot docs/blocklist.md): Blocklist.c reads and checks
+ * its image, and the caller boots that instead of boot_b's; a set that can't
+ * be read or fails a check is the baseline. cmdline_add is ignored.
  */
 #include <Library/BaseMemoryLib.h>
 #include <Library/DebugLib.h>
@@ -75,7 +76,7 @@ ReadAt (EFI_BLOCK_IO_PROTOCOL *BlkIo, UINT64 Offset, UINT64 Size,
 }
 
 HB_BOOT
-HandbackAsk (EFI_HANDLE ParentImage)
+HandbackAsk (EFI_HANDLE ParentImage, BL_IMAGE *Set)
 {
   PartiSelectFilter Filter;
   HandleInfo Info[1];
@@ -98,7 +99,10 @@ HandbackAsk (EFI_HANDLE ParentImage)
   CHAR16 *ExitData = NULL;
   EFI_STATUS Status;
   HB_BOOT Answer = HB_FLOOR;
+
+  Set->Buffer = NULL;
   CHAR8 Id[17] = {0};
+  CHAR8 SetRec[65] = {0};
 
   Filter.RootDeviceType = NULL;
   Filter.PartitionLabel = HandbackPartName;
@@ -184,7 +188,7 @@ HandbackAsk (EFI_HANDLE ParentImage)
   gBS->SetWatchdogTimer (0, 0, 0, NULL);
   /* An application is unloaded when it returns: Child is gone now. */
 
-  Answer = HandbackParse ((CONST UINT8 *)ExitData, ExitSize, FwCrc32, Id);
+  Answer = HandbackParse ((CONST UINT8 *)ExitData, ExitSize, FwCrc32, Id, SetRec);
   /* gBS directly: the MemoryAllocationLib wrappers ASSERT on a failed free,
    * and in this DEBUG build an ASSERT is a hang. The status is ignored. */
   if (ExitData != NULL)
@@ -200,8 +204,10 @@ HandbackAsk (EFI_HANDLE ParentImage)
     DEBUG ((EFI_D_INFO, "glassine: the loader asks for boot_b\n"));
     break;
   case HB_SET:
-    DEBUG ((EFI_D_INFO, "glassine: the loader asks for set %a; no block-list "
-                        "reader in this build: boot_b\n", Id));
+    DEBUG ((EFI_D_INFO, "glassine: the loader asks for set %a\n", Id));
+    /* The floor for a set that can't be read or fails a check is boot_b. */
+    if (!BlocklistLoad (Id, SetRec, Set))
+      Answer = HB_BASELINE;
     break;
   default:
     DEBUG ((EFI_D_ERROR, "glassine: no valid answer (%r, %u bytes): boot_b\n",

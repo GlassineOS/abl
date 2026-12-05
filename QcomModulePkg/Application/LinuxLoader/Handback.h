@@ -12,6 +12,8 @@
 #ifndef __GLASSINE_HANDBACK_H__
 #define __GLASSINE_HANDBACK_H__
 
+#include "Blocklist.h"
+
 /* The boot partition's raw form (docs/boot-partition.md, "The raw form"): the
  * region table, at the start and in the last 4096 bytes. */
 #define HB_TABLE_SIZE        4096
@@ -35,9 +37,8 @@ typedef enum {
 } HB_BOOT;
 
 /* What this parent announces in the load options (docs/handback.md, "Load
- * options", glassine.answers=): the boot= forms it acts on besides baseline.
- * set: is not among them: this build boots the baseline for it. */
-#define HB_LOAD_OPTIONS L"glassine.handback=1 glassine.answers=recovery,other:android"
+ * options", glassine.answers=): the boot= forms it acts on besides baseline. */
+#define HB_LOAD_OPTIONS L"glassine.handback=1 glassine.answers=recovery,set,other:android"
 
 typedef UINT32 (*HB_CRC32) (CONST UINT8 *Data, UINTN Size);
 
@@ -58,16 +59,19 @@ HandbackCheckHeader (CONST UINT8 *Header, UINT64 RegionBytes, HB_CRC32 Crc,
 
 /* What the exit data asks for ("What the parent does with it"). Anything but
  * a whole, checked answer of format 1 with a known boot= is HB_FLOOR. For
- * HB_SET, Id gets the set's 16 hex digits and a zero. */
+ * HB_SET, Id gets the set's 16 hex digits and a zero, and SetRec the answer's
+ * set_rec: empty, or 64 lower-case hex digits and a zero (a set_rec of any
+ * other form, or given twice, makes the answer HB_FLOOR). */
 HB_BOOT
-HandbackParse (CONST UINT8 *Data, UINTN Size, HB_CRC32 Crc, CHAR8 Id[17]);
+HandbackParse (CONST UINT8 *Data, UINTN Size, HB_CRC32 Crc, CHAR8 Id[17],
+               CHAR8 SetRec[65]);
 
 /* The firmware side: on the GlassineOS slot, start the loader and read its
  * answer. HB_RECOVERY or HB_ANDROID when the loader asks for one of them;
- * every other outcome, failures included, is HB_FLOOR or HB_BASELINE (or
- * HB_SET, which this build boots as the baseline): boot_b, as without the
- * loader. */
+ * HB_SET only when the loader asks for a set and BlocklistLoad read and
+ * checked its image (Set then holds it); every other outcome, failures
+ * included, is HB_FLOOR or HB_BASELINE: boot_b, as without the loader. */
 HB_BOOT
-HandbackAsk (EFI_HANDLE ParentImage);
+HandbackAsk (EFI_HANDLE ParentImage, BL_IMAGE *Set);
 
 #endif

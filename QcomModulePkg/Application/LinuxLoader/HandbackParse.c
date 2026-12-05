@@ -191,7 +191,8 @@ IsLowerHex (UINT8 C)
 }
 
 HB_BOOT
-HandbackParse (CONST UINT8 *Data, UINTN Size, HB_CRC32 Crc, CHAR8 Id[17])
+HandbackParse (CONST UINT8 *Data, UINTN Size, HB_CRC32 Crc, CHAR8 Id[17],
+               CHAR8 SetRec[65])
 {
   STATIC CONST CHAR8 Prefix[] = "GLASSINE-HANDBACK";
   CONST UINT8 *A;
@@ -204,6 +205,9 @@ HandbackParse (CONST UINT8 *Data, UINTN Size, HB_CRC32 Crc, CHAR8 Id[17])
   CONST UINT8 *Boot = NULL;
   UINTN BootLen = 0;
   UINTN Boots = 0;
+  CONST UINT8 *Rec = NULL;
+  UINTN RecLen = 0;
+  UINTN Recs = 0;
 
   if (Data == NULL || Size < HB_PREFIX_BYTES ||
       Size > HB_PREFIX_BYTES + HB_ANSWER_MAX)
@@ -261,6 +265,11 @@ HandbackParse (CONST UINT8 *Data, UINTN Size, HB_CRC32 Crc, CHAR8 Id[17])
       BootLen = I - Start - 5;
       Boots++;
     }
+    if (IsKey (A + Start, I - Start, "set_rec", 7)) {
+      Rec = A + Start + 8;
+      RecLen = I - Start - 8;
+      Recs++;
+    }
     LineNo++;
     Start = I + 1;
   }
@@ -282,6 +291,16 @@ HandbackParse (CONST UINT8 *Data, UINTN Size, HB_CRC32 Crc, CHAR8 Id[17])
       Id[I] = (CHAR8)Boot[4 + I];
     }
     Id[16] = 0;
+    /* set_rec: empty, or the 64 hex digits of a sha256, once. */
+    if (Recs > 1 || (Recs == 1 && RecLen != 0 && RecLen != 64))
+      return HB_FLOOR;
+    for (I = 0; I < RecLen; I++) {
+      if (!IsLowerHex (Rec[I]))
+        return HB_FLOOR;
+    }
+    for (I = 0; I < RecLen; I++)
+      SetRec[I] = (CHAR8)Rec[I];
+    SetRec[RecLen] = 0;
     return HB_SET;
   }
   return HB_FLOOR;
