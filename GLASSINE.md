@@ -46,6 +46,7 @@ One commit per change, in this order:
 | LinuxLoader: point the verity device at the active slot's system | stock hard-wires slot A's system partition |
 | LinuxLoader: start the GlassineOS loader on slot B; the loader from the boot partition's region table (branch `glassine/handback`, not flashed) | the loader counts starts and can ask for the recovery; any failure boots `boot_b` as before |
 | LinuxLoader: Android once from the hand-back, no slot attribute written (branch `glassine/android-once`, on `glassine/handback`; not flashed) | the loader's start menu can start slot A's Android for one start (`boot=other:android`); the slot is held in RAM, no GPT attribute is written, so the next start is slot B's |
+| LinuxLoader: boot a block-list kernel set from the hand-back (branch `glassine/blocklist-set`, on `glassine/android-once`; not flashed) | `boot=set:<id>` boots the kernel image that the record in `boot_b` names (its extents on userdata, sha256 checked) through the path that boots `boot_b`'s image; any failure boots `boot_b`. FVMAIN_COMPACT 44,584 B free (was 46,832). `glassine/test-blocklist` |
 
 Each commit message says how the change can fail and the way back. Only the tag is
 build-tested: the commits before it were split by hand and haven't been built one by
