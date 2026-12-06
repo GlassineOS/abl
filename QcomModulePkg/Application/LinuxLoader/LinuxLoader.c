@@ -33,6 +33,7 @@
 #include "AutoGen.h"
 #include "BootLinux.h"
 #include "BootStats.h"
+#include "Blocklist.h"
 #include "Handback.h"
 #include "KeyPad.h"
 #include "LinuxLoaderLib.h"
@@ -158,6 +159,7 @@ LinuxLoaderEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
   UINT32 KeyPressed;
   /* MultiSlot Boot */
   BOOLEAN MultiSlotBoot;
+  BL_IMAGE HbSet = {NULL, 0, 0};
 
   DEBUG ((EFI_D_INFO, "Loader Build Info: %a %a\n", __DATE__, __TIME__));
   DEBUG ((EFI_D_VERBOSE, "LinuxLoader Load Address to debug ABL: 0x%llx\n",
@@ -316,11 +318,16 @@ LinuxLoaderEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
   if (MultiSlotBoot && !BootIntoFastboot && !BootIntoRecovery) {
     Slot HbSlot = GetCurrentSlotSuffix ();
 
+    HbSet.Buffer = NULL;
     if (HbSlot.Suffix[0] == L'_' && HbSlot.Suffix[1] == L'b' &&
         HbSlot.Suffix[2] == L'\0') {
-      switch (HandbackAsk (ImageHandle)) {
+      switch (HandbackAsk (ImageHandle, &HbSet)) {
       case HB_RECOVERY:
         BootIntoRecovery = TRUE;
+        break;
+      case HB_SET:
+        /* HbSet holds the checked image of the set; it is booted below,
+         * through the call that boots boot_b's image. */
         break;
       case HB_ANDROID:
         Status = SetSlotOnce (L"_a");
@@ -338,6 +345,17 @@ LinuxLoaderEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
     Info.MultiSlotBoot = MultiSlotBoot;
     Info.BootIntoRecovery = BootIntoRecovery;
     Info.BootReasonAlarm = BootReasonAlarm;
+    if (HbSet.Buffer != NULL) {
+      /* A kernel set (hub#55): the image is already in memory, read and
+       * checked from the block list. LoadImageAndAuth takes it as it takes
+       * an image of fastboot boot (LoadImageNoAuth skips the partition read)
+       * and does everything else as for boot_b: the slot, the command line,
+       * the device tree overlay. */
+      Info.Images[0].ImageBuffer = HbSet.Buffer;
+      Info.Images[0].ImageSize = HbSet.Size;
+      Info.Images[0].Name = "boot";
+      Info.NumLoadedImages = 1;
+    }
     Status = LoadImageAndAuth (&Info);
     if (Status != EFI_SUCCESS && GetSlotOnce (NULL)) {
       /* The floor: Android once that can't be loaded is boot_b, as if the
