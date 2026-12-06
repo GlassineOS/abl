@@ -91,8 +91,26 @@ int main (void)
   CHECK (Rec.ExtentCount == 2 && Rec.Extent[0].First == 1000 && Rec.Extent[0].Count == 3 &&
          Rec.Extent[1].First == 9000 && Rec.Extent[1].Count == 5 && Rec.ImageSize == 32768 &&
          !strcmp (Rec.Id, "0123456789abcdef") && Rec.Sha256[0] == 1 && Rec.Sha256[31] == 32, "fields");
-  CHECK (BlocklistRecordMatches (&Rec, "0123456789abcdef", ""), "same id");
-  CHECK (!BlocklistRecordMatches (&Rec, "0123456789abcdee", ""), "other id");
+  {
+    /* The record's sha bytes are 01 02 .. 20 (hex). */
+    const char *Ok = "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20";
+    char Bad[65];
+    CHECK (BlocklistRecordMatches (&Rec, "0123456789abcdef", Ok), "id and set_rec match");
+    CHECK (!BlocklistRecordMatches (&Rec, "0123456789abcdee", Ok), "other id");
+    CHECK (!BlocklistRecordMatches (&Rec, "0123456789abcdef", ""), "empty set_rec");
+    CHECK (!BlocklistRecordMatches (&Rec, "0123456789abcdef", NULL), "NULL set_rec");
+    for (int I = 0; I < 64; I++) {
+      strcpy (Bad, Ok); Bad[I] = Bad[I] == '0' ? '1' : '0';
+      CHECK (!BlocklistRecordMatches (&Rec, "0123456789abcdef", Bad), "set_rec digit %d differs", I);
+    }
+    strcpy (Bad, "0A0203040506070809"); strcat (Bad, Ok + 18);
+    CHECK (!BlocklistRecordMatches (&Rec, "0123456789abcdef", Bad), "upper-case set_rec");
+    strcpy (Bad, Ok); Bad[0] = 'A'; Bad[1] = '1';
+    CHECK (!BlocklistRecordMatches (&Rec, "0123456789abcdef", Bad), "upper-case digit");
+    strcpy (Bad, "0102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F20");
+    CHECK (!BlocklistRecordMatches (&Rec, "0123456789abcdef", Bad), "all upper-case");
+    CHECK (!BlocklistRecordMatches (&Rec, "0123456789abcdef", "0102"), "short set_rec");
+  }
 
   /* Every byte of the checked area: a flip either keeps the record valid
    * (the id digits, the sha, extent numbers still inside) or is rejected;

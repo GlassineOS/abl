@@ -56,10 +56,9 @@ BOOLEAN
 BlocklistParseRecord (CONST UINT8 *Rec, UINT64 UserBytes, UINT64 BootBytes,
                       BL_RECORD *Out);
 
-/* The answer's id and the record's name the same image. SetRec is the answer's
- * set_rec (empty, or 64 lower-case hex digits). The comparison of set_rec with
- * the record is NOT decided yet (GlassineOS/boot docs/blocklist.md is being
- * revised): see the body. */
+/* The answer's id and set_rec name this record: the id equals the record's, and
+ * SetRec (64 lower-case hex digits and a zero) is the record's sha256. An empty
+ * or different set_rec is no match. */
 BOOLEAN
 BlocklistRecordMatches (CONST BL_RECORD *Rec, CONST CHAR8 *Id,
                         CONST CHAR8 *SetRec);

@@ -121,12 +121,21 @@ BlocklistRecordMatches (CONST BL_RECORD *Rec, CONST CHAR8 *Id,
     if (Id[I] != Rec->Id[I])
       return FALSE;
   }
-  /* set_rec is the sha256 of the set's set.rec (boot-partition.md, loader
-   * record), which is not the image's checksum in the record. Format 1 has no
-   * field to compare it with; GlassineOS/boot docs/blocklist.md is being
-   * revised and may add one. Until it says, set_rec is not compared here: the
-   * id and the image's own sha256 are the checks. */
-  (VOID)SetRec;
+  /* set_rec is the image's sha256 (record bytes 72..103) as 64 lower-case hex
+   * digits (GlassineOS/boot docs/blocklist.md). Empty or different: no match. */
+  if (SetRec == NULL)
+    return FALSE;
+  for (I = 0; I < 32; I++) {
+    UINT8 B = Rec->Sha256[I];
+    UINT8 Hi = (UINT8)(B >> 4);
+    UINT8 Lo = (UINT8)(B & 15);
+
+    if ((UINT8)SetRec[2 * I] != (UINT8)(Hi < 10 ? '0' + Hi : 'a' + Hi - 10) ||
+        (UINT8)SetRec[2 * I + 1] != (UINT8)(Lo < 10 ? '0' + Lo : 'a' + Lo - 10))
+      return FALSE;
+  }
+  if (SetRec[64] != 0)
+    return FALSE;
   return TRUE;
 }
 
