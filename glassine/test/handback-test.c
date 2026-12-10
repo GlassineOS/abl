@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+#include <wchar.h>
 #include "HostTypes.h"
 #include "Handback.h"
 
@@ -256,6 +257,69 @@ int main (void)
     struct { CONST char *Name; UINT64 Off, Size; } NoLoader[] = {{"record", 64 << 10, 32 << 10}};
     Table (T, Part, (CONST void *)NoLoader, 1);
     CHECK (!HandbackFindLoader (T, Part, Crc32, &Off, &Sz), "no loader region");
+  }
+
+  /* The slot decision (HandbackOnce): the loader on every start, whichever
+   * slot the GPT names active ('a', 'b', 0 = none). GlassineOS is _b, Android
+   * once is _a; HB_ONCE_NONE = FindBootableSlot on the GPT's slot, the boot
+   * of a start without the loader. */
+  {
+    static CONST struct { HB_BOOT Answer; CHAR8 Active; HB_ONCE Once; CONST char *Why; } T[] = {
+      /* slot _b active: exactly v3.5 (the loader then ran on _b only) */
+      {HB_FLOOR,    'b', HB_ONCE_NONE, "b: no answer = boot_b via the GPT"},
+      {HB_BASELINE, 'b', HB_ONCE_NONE, "b: baseline = boot_b via the GPT"},
+      {HB_SET,      'b', HB_ONCE_NONE, "b: set = boot_b's slot via the GPT"},
+      {HB_RECOVERY, 'b', HB_ONCE_NONE, "b: recovery"},
+      {HB_ANDROID,  'b', HB_ONCE_A,    "b: Android once"},
+      /* slot _a active (a stray permanent switch): the loader decides */
+      {HB_FLOOR,    'a', HB_ONCE_NONE, "a: no answer = boot_a via the GPT, as before the loader"},
+      {HB_BASELINE, 'a', HB_ONCE_B,    "a: baseline = GlassineOS once, no write"},
+      {HB_SET,      'a', HB_ONCE_B,    "a: set = GlassineOS's slot once, no write"},
+      {HB_RECOVERY, 'a', HB_ONCE_NONE, "a: recovery"},
+      {HB_ANDROID,  'a', HB_ONCE_A,    "a: Android once, no FindBootableSlot"},
+      /* no active slot (the GPT names none): no answer = as before (no
+       * bootable slot: fastboot); GlassineOS boots */
+      {HB_FLOOR,    0,   HB_ONCE_NONE, "none: no answer"},
+      {HB_BASELINE, 0,   HB_ONCE_B,    "none: baseline"},
+      {HB_SET,      0,   HB_ONCE_B,    "none: set"},
+      {HB_RECOVERY, 0,   HB_ONCE_NONE, "none: recovery"},
+      {HB_ANDROID,  0,   HB_ONCE_A,    "none: Android once"},
+      /* anything else the caller might pass is not slot _b */
+      {HB_BASELINE, 'c', HB_ONCE_B,    "garbage active letter"},
+      {(HB_BOOT)99, 'a', HB_ONCE_NONE, "unknown answer"},
+    };
+    for (UINTN I = 0; I < sizeof T / sizeof *T; I++)
+      CHECK (HandbackOnce (T[I].Answer, T[I].Active) == T[I].Once, "once: %s", T[I].Why);
+    /* Only a whole, checked baseline is HB_BASELINE (it now differs from the
+     * floor when _a is active): every damaged copy of it is the floor. */
+    N = Data (D, WithCrc ("format=1\nboot=baseline\nwhy=default\n"));
+    CHECK (HandbackParse (D, N, Crc32, Id, Rec) == HB_BASELINE, "baseline whole");
+    for (UINTN Cut = 0; Cut < N; Cut++)
+      CHECK (HandbackParse (D, Cut, Crc32, Id, Rec) == HB_FLOOR, "baseline cut at %zu", Cut);
+    for (UINTN I = 36; I < N; I++) {
+      for (int Bit = 0; Bit < 8; Bit++) {
+        D[I] ^= (UINT8)(1u << Bit);
+        HB_BOOT A = HandbackParse (D, N, Crc32, Id, Rec);
+        CHECK (A == HB_FLOOR, "baseline byte %zu bit %d: %d", I, Bit, (int)A);
+        D[I] ^= (UINT8)(1u << Bit);
+      }
+    }
+  }
+
+  /* The load options end with the active-slot word, its value last (Handback.c
+   * patches that character). */
+  {
+    static CONST char Want[] =
+      "glassine.handback=1 glassine.answers=recovery,set,other:android glassine.active_slot=-";
+    /* L"" is wchar_t here (UCS-2 in the firmware, -fshort-wchar): compare
+     * characters, not bytes. */
+    static CONST wchar_t Opts[] = HB_LOAD_OPTIONS HB_ACTIVE_WORD;
+    UINTN L = sizeof Opts / sizeof *Opts;
+    int Same = L == sizeof Want;
+    for (UINTN I = 0; Same && I < L; I++)
+      Same = Opts[I] == (wchar_t)(unsigned char)Want[I];
+    CHECK (Same, "load options");
+    CHECK (L >= 2 && Opts[L - 2] == '-' && Opts[L - 3] == '=', "active slot is the last character");
   }
 
   printf ("%s: %d failures\n", Fails ? "FAIL" : "ok", Fails);

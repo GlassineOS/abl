@@ -305,3 +305,17 @@ HandbackParse (CONST UINT8 *Data, UINTN Size, HB_CRC32 Crc, CHAR8 Id[17],
   }
   return HB_FLOOR;
 }
+
+HB_ONCE
+HandbackOnce (HB_BOOT Answer, CHAR8 Active)
+{
+  switch (Answer) {
+  case HB_ANDROID:
+    return HB_ONCE_A;
+  case HB_BASELINE:
+  case HB_SET:
+    return Active == 'b' ? HB_ONCE_NONE : HB_ONCE_B;
+  default:
+    return HB_ONCE_NONE;
+  }
+}

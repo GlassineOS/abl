@@ -39,6 +39,11 @@ typedef enum {
 /* What this parent announces in the load options (docs/handback.md, "Load
  * options", glassine.answers=): the boot= forms it acts on besides baseline. */
 #define HB_LOAD_OPTIONS L"glassine.handback=1 glassine.answers=recovery,set,other:android"
+/* Appended to HB_LOAD_OPTIONS: the slot the GPT names active when the loader
+ * starts, one character: a, b, or - (none). Informative: the parent boots the
+ * GlassineOS slot for every GlassineOS answer whatever this says
+ * (HandbackOnce); a loader may log it or tell the system. */
+#define HB_ACTIVE_WORD  L" glassine.active_slot=-"
 
 typedef UINT32 (*HB_CRC32) (CONST UINT8 *Data, UINTN Size);
 
@@ -66,12 +71,36 @@ HB_BOOT
 HandbackParse (CONST UINT8 *Data, UINTN Size, HB_CRC32 Crc, CHAR8 Id[17],
                CHAR8 SetRec[65]);
 
-/* The firmware side: on the GlassineOS slot, start the loader and read its
- * answer. HB_RECOVERY or HB_ANDROID when the loader asks for one of them;
- * HB_SET only when the loader asks for a set and BlocklistLoad read and
- * checked its image (Set then holds it); every other outcome, failures
- * included, is HB_FLOOR or HB_BASELINE: boot_b, as without the loader. */
+/* The slot this start boots without FindBootableSlot (SetSlotOnce), from the
+ * answer and the slot the GPT names active (Active: 'a', 'b', or 0 for none).
+ * The loader runs on every normal start, whichever slot is active; its answer
+ * decides, the GPT only decides when there is no answer:
+ *   HB_FLOOR (no valid answer)   HB_ONCE_NONE: the GPT's slot, as before the
+ *                                loader (FindBootableSlot)
+ *   HB_RECOVERY                  HB_ONCE_NONE: the recovery partition
+ *   HB_BASELINE, HB_SET          GlassineOS = slot _b: HB_ONCE_NONE when _b is
+ *                                active (FindBootableSlot, as v3.5), else
+ *                                HB_ONCE_B (no attribute written)
+ *   HB_ANDROID                   HB_ONCE_A (no attribute written)
+ * The answer is never written to the GPT: GlassineOS re-pins slot _b after a
+ * start it accepts. */
+typedef enum {
+  HB_ONCE_NONE = 0,
+  HB_ONCE_A,
+  HB_ONCE_B,
+} HB_ONCE;
+
+HB_ONCE
+HandbackOnce (HB_BOOT Answer, CHAR8 Active);
+
+/* The firmware side: on every normal start of an A/B table, start the loader
+ * and read its answer. Active is the GPT's active slot ('a', 'b', 0), passed
+ * on in the load options (HB_ACTIVE_WORD). HB_RECOVERY or HB_ANDROID when the
+ * loader asks for one of them; HB_SET only when the loader asks for a set and
+ * BlocklistLoad read and checked its image (Set then holds it); HB_BASELINE
+ * for the baseline and for a set that fails; every failure of the loader, its
+ * partition or its answer is HB_FLOOR. */
 HB_BOOT
-HandbackAsk (EFI_HANDLE ParentImage, BL_IMAGE *Set);
+HandbackAsk (EFI_HANDLE ParentImage, CHAR8 Active, BL_IMAGE *Set);
 
 #endif
