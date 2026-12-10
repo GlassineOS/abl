@@ -18,7 +18,8 @@ each commit).
 | Ref | What |
 |---|---|
 | `glassine/LA.UM.7.2.c25-12600-sdm660.0` | the default branch: the upstream tree, then GlassineOS's commits |
-| `LA.UM.7.2.c25-12600-sdm660.0-glassine1` | the build flashed on the Note Air (see [Reproducing the flashed build](#reproducing-the-flashed-build)) |
+| `LA.UM.7.2.c25-12600-sdm660.0-glassine2` | the build flashed on the Note Air now, v3.6: the loader on every normal start (see [Reproducing the flashed build](#reproducing-the-flashed-build)) |
+| `LA.UM.7.2.c25-12600-sdm660.0-glassine1` | the earlier flashed build, v3.2 (checksums in [Reproducing the flashed build](#reproducing-the-flashed-build)) |
 
 The first commit imports the upstream tree, without its history:
 
@@ -44,10 +45,10 @@ One commit per change, in this order:
 | LinuxLoader: give Android the stock dm-verity command line | what Android's init expects |
 | BootLib, avb: boot the recovery partition on an A/B table | stock A/B bootloaders only boot `boot_<slot>` |
 | LinuxLoader: point the verity device at the active slot's system | stock hard-wires slot A's system partition |
-| LinuxLoader: start the GlassineOS loader on slot B; the loader from the boot partition's region table (branch `glassine/handback`, not flashed) | the loader counts starts and can ask for the recovery; any failure boots `boot_b` as before |
-| LinuxLoader: Android once from the hand-back, no slot attribute written (branch `glassine/android-once`, on `glassine/handback`; not flashed) | the loader's start menu can start slot A's Android for one start (`boot=other:android`); the slot is held in RAM, no GPT attribute is written, so the next start is slot B's |
-| LinuxLoader: boot a block-list kernel set from the hand-back (branch `glassine/blocklist-set`, on `glassine/android-once`; not flashed) | `boot=set:<id>` boots the kernel image that the record in `boot_b` names (its extents on userdata, sha256 checked) through the path that boots `boot_b`'s image; any failure boots `boot_b`. FVMAIN_COMPACT 44,512 B free (was 46,832). `glassine/test-blocklist` |
-| LinuxLoader: start the GlassineOS loader on every normal start, whichever slot is active (branch `glassine/loader-every-start`, on `glassine/blocklist-set`; not flashed) | the loader no longer runs on slot B only: a permanent switch to slot A can't lock it out. Its answer decides (`HandbackOnce`): GlassineOS (baseline, set) = slot B, for this start only when A is active; Android once = slot A; no valid answer = the GPT's active slot as without the loader. No GPT write on this path. Load options gain `glassine.active_slot=a\|b\|-`. `glassine/test-handback` covers the decision. FVMAIN_COMPACT 44,376 B free (was 44,512) |
+| LinuxLoader: start the GlassineOS loader on slot B; the loader from the boot partition's region table (branch `glassine/handback`, flashed as v3.3) | the loader counts starts and can ask for the recovery; any failure boots `boot_b` as before |
+| LinuxLoader: Android once from the hand-back, no slot attribute written (branch `glassine/android-once`, on `glassine/handback`; flashed as v3.4) | the loader's start menu can start slot A's Android for one start (`boot=other:android`); the slot is held in RAM, no GPT attribute is written, so the next start is slot B's |
+| LinuxLoader: boot a block-list kernel set from the hand-back (branch `glassine/blocklist-set`, on `glassine/android-once`; flashed as v3.5) | `boot=set:<id>` boots the kernel image that the record in `boot_b` names (its extents on userdata, sha256 checked) through the path that boots `boot_b`'s image; any failure boots `boot_b`. FVMAIN_COMPACT 44,512 B free (was 46,832). `glassine/test-blocklist` |
+| LinuxLoader: start the GlassineOS loader on every normal start, whichever slot is active (branch `glassine/loader-every-start`, on `glassine/blocklist-set`; flashed as v3.6, tag `…-glassine2`) | the loader no longer runs on slot B only: a permanent switch to slot A can't lock it out. Its answer decides (`HandbackOnce`): GlassineOS (baseline, set) = slot B, for this start only when A is active; Android once = slot A; no valid answer = the GPT's active slot as without the loader. No GPT write on this path. Load options gain `glassine.active_slot=a\|b\|-`. `glassine/test-handback` covers the decision. FVMAIN_COMPACT 44,376 B free (was 44,512) |
 
 Each commit message says how the change can fail and the way back. Only the tag is
 build-tested: the commits before it were split by hand and haven't been built one by
@@ -95,17 +96,24 @@ and "Fastboot Build Info", so two builds of the same commit differ in those byte
 image byte for byte:
 
 ```sh
-git checkout LA.UM.7.2.c25-12600-sdm660.0-glassine1
+git checkout LA.UM.7.2.c25-12600-sdm660.0-glassine2
 glassine/build --stamps "Jun  3 2026 15:38:04" "Mar 30 2026 16:48:45"
 ```
 
 | File | sha256 |
 |---|---|
-| `abl-unsigned.elf` | `dcb234f4dc4e0b217c3c9d312cb2f167460ea1c3a78ca7c9b122921ab95a369a` |
-| `abl.elf` | `348be699ae2b5c58a4953e003cc8b2e0b7cc3601375aadadfb9676b4c3092183` |
+| `abl-unsigned.elf` | `8b0f8a2e3c3d31755ee564bd56fb82d40061be09958ee07e8ab6163c79596579` |
+| `abl.elf` | `f41f6cbfd4dfac8ab8030107479dac55084b8597eb3c018ea3bf6d8bb447b180` |
 
-The two stamps differ because the flashed build compiled FastbootLib in an earlier,
-incremental build.
+The earlier flashed build (v3.2) is the tag `…-glassine1`; with the same command its
+`abl-unsigned.elf` is `dcb234f4dc4e0b217c3c9d312cb2f167460ea1c3a78ca7c9b122921ab95a369a`
+and its `abl.elf` is `348be699ae2b5c58a4953e003cc8b2e0b7cc3601375aadadfb9676b4c3092183`.
+The two stamps differ because that build compiled FastbootLib in an earlier, incremental
+build.
+
+Between them, v3.3 (hand-back, `abl.elf` `ec947085…`), v3.4 (Android once, `bb5710ed…`)
+and v3.5 (block-list set, `27edcd68…`) were flashed too; their commits are reachable
+through the merge commits of their pull requests.
 
 ## Flashing
 
@@ -128,7 +136,7 @@ build:
 | `FVMAIN` (uncompressed, holds `LinuxLoader.efi`) | 311,488 | 311,472 | 16 | its contents: `NumBlocks = 0` in `QcomModulePkg/QcomModulePkg.fdf` |
 | `FVMAIN_COMPACT` (compressed `FVMAIN`, the image in `abl.elf`) | 139,264 | 89,800 | 49,464 | `BlockSize` × `NumBlocks` of the flash device in the same file |
 
-The `glassine/handback` branch (the loader hand-back, not flashed) at `b4a896c` (and
+The `glassine/handback` branch (the loader hand-back, flashed as v3.3) at `b4a896c` (and
 `bb8ec3b`, a comment only: the same bytes), with
 the flashed build's stamps: `FVMAIN` 315,584 / 315,568 / 16, `FVMAIN_COMPACT` 139,264 /
 92,048 / 47,216 (2,248 bytes more than the flashed build); `abl.elf` sha256
@@ -136,14 +144,14 @@ the flashed build's stamps: `FVMAIN` 315,584 / 315,568 / 16, `FVMAIN_COMPACT` 13
 builds. `glassine/test-handback` runs the region table, header and answer checks on the
 host.
 
-The `glassine/android-once` branch (Android once, not flashed) at the commit that adds
+The `glassine/android-once` branch (Android once, flashed as v3.4) at the commit that adds
 it, with the same stamps: `FVMAIN` 319,680 / 319,664 / 16, `FVMAIN_COMPACT` 139,264 /
 92,432 / 46,832 (384 bytes more than `glassine/handback`); `abl-unsigned.elf` sha256
 `f8ea89dbba679e094fbec002fc4a27c42341ebdd475beba0a67d01c0cb455af0`, `abl.elf` sha256
 `bb5710ed68ef7fdb28482c2b627f98ece86d081dd44640bf744676aa33943cad`, the same in two
 builds. `glassine/test-handback` covers the `other:android` answer.
 
-The `glassine/loader-every-start` branch (the loader on every start, not flashed) at the
+The `glassine/loader-every-start` branch (the loader on every start, flashed as v3.6, tag `…-glassine2`) at the
 commit that adds it, with the same stamps: `FVMAIN` 327,872 / 327,856 / 16,
 `FVMAIN_COMPACT` 139,264 / 94,888 / 44,376 (136 bytes more than `glassine/blocklist-set`);
 `abl-unsigned.elf` sha256 `8b0f8a2e3c3d31755ee564bd56fb82d40061be09958ee07e8ab6163c79596579`,
