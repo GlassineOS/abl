@@ -13,3 +13,4 @@ typedef void *EFI_HANDLE;
 #define STATIC static
 #define TRUE 1
 #define FALSE 0
+typedef void VOID;
