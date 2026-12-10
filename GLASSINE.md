@@ -47,6 +47,7 @@ One commit per change, in this order:
 | LinuxLoader: start the GlassineOS loader on slot B; the loader from the boot partition's region table (branch `glassine/handback`, not flashed) | the loader counts starts and can ask for the recovery; any failure boots `boot_b` as before |
 | LinuxLoader: Android once from the hand-back, no slot attribute written (branch `glassine/android-once`, on `glassine/handback`; not flashed) | the loader's start menu can start slot A's Android for one start (`boot=other:android`); the slot is held in RAM, no GPT attribute is written, so the next start is slot B's |
 | LinuxLoader: boot a block-list kernel set from the hand-back (branch `glassine/blocklist-set`, on `glassine/android-once`; not flashed) | `boot=set:<id>` boots the kernel image that the record in `boot_b` names (its extents on userdata, sha256 checked) through the path that boots `boot_b`'s image; any failure boots `boot_b`. FVMAIN_COMPACT 44,512 B free (was 46,832). `glassine/test-blocklist` |
+| LinuxLoader: start the GlassineOS loader on every normal start, whichever slot is active (branch `glassine/loader-every-start`, on `glassine/blocklist-set`; not flashed) | the loader no longer runs on slot B only: a permanent switch to slot A can't lock it out. Its answer decides (`HandbackOnce`): GlassineOS (baseline, set) = slot B, for this start only when A is active; Android once = slot A; no valid answer = the GPT's active slot as without the loader. No GPT write on this path. Load options gain `glassine.active_slot=a\|b\|-`. `glassine/test-handback` covers the decision. FVMAIN_COMPACT 44,376 B free (was 44,512) |
 
 Each commit message says how the change can fail and the way back. Only the tag is
 build-tested: the commits before it were split by hand and haven't been built one by
@@ -141,6 +142,16 @@ it, with the same stamps: `FVMAIN` 319,680 / 319,664 / 16, `FVMAIN_COMPACT` 139,
 `f8ea89dbba679e094fbec002fc4a27c42341ebdd475beba0a67d01c0cb455af0`, `abl.elf` sha256
 `bb5710ed68ef7fdb28482c2b627f98ece86d081dd44640bf744676aa33943cad`, the same in two
 builds. `glassine/test-handback` covers the `other:android` answer.
+
+The `glassine/loader-every-start` branch (the loader on every start, not flashed) at the
+commit that adds it, with the same stamps: `FVMAIN` 327,872 / 327,856 / 16,
+`FVMAIN_COMPACT` 139,264 / 94,888 / 44,376 (136 bytes more than `glassine/blocklist-set`);
+`abl-unsigned.elf` sha256 `8b0f8a2e3c3d31755ee564bd56fb82d40061be09958ee07e8ab6163c79596579`,
+`abl.elf` sha256 `f41f6cbfd4dfac8ab8030107479dac55084b8597eb3c018ea3bf6d8bb447b180`, the same
+in two builds. Against a rebuild of `glassine/blocklist-set` (`27edcd68…`, the flashed
+bytes), only `LinuxLoader.obj`, `Handback.obj`, `HandbackParse.obj`, `Blocklist.obj` and
+`LinuxLoader.lib` differ; every other object (BootLib, avb, FastbootLib included) is
+byte-identical.
 
 `FVMAIN` is sized to fit what it holds, so its 16 free bytes are alignment padding, not
 a limit. A build with 8 KiB of data added to `LinuxLoader` gave an `FVMAIN` of 319,680

@@ -70,7 +70,8 @@ BlocklistSha256 (CONST UINT8 *Data, UINT64 Len, UINT8 Out[32]);
 
 #ifndef GLASSINE_HOST_TEST
 /* Firmware side (Blocklist.c): for boot=set:<Id> with set_rec SetRec, read the
- * record of the current slot's boot partition and the image it names from
+ * record of boot_b (the GlassineOS slot's boot partition, whichever slot is
+ * active) and the image it names from
  * userdata, and check them all. TRUE: Out holds the checked image. FALSE: Out
  * holds none and nothing is allocated; boot the boot partition. */
 BOOLEAN

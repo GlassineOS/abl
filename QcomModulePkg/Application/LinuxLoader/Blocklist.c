@@ -64,7 +64,6 @@ BlocklistLoad (CONST CHAR8 *Id, CONST CHAR8 *SetRec, BL_IMAGE *Out)
   UINT64 UserBytes = 0;
   CHAR16 BootName[MAX_GPT_NAME_SIZE];
   CHAR16 UserName[] = L"userdata";
-  Slot Cur;
   UINT8 *RecBuf = NULL;
   UINT8 *Image = NULL;
   UINTN ImagePages = 0;
@@ -80,11 +79,10 @@ BlocklistLoad (CONST CHAR8 *Id, CONST CHAR8 *SetRec, BL_IMAGE *Out)
 
   Out->Buffer = NULL;
 
-  /* The boot partition the baseline would boot: the current slot's. */
-  Cur = GetCurrentSlotSuffix ();
-  if (StrnCpyS (BootName, ARRAY_SIZE (BootName), L"boot", 4) != EFI_SUCCESS ||
-      StrnCatS (BootName, ARRAY_SIZE (BootName), Cur.Suffix,
-                StrLen (Cur.Suffix)) != EFI_SUCCESS)
+  /* The boot partition the baseline boots: the GlassineOS slot's, boot_b,
+   * also when the GPT names slot _a active (the loader runs on every start;
+   * the caller then boots _b for this start only). */
+  if (StrnCpyS (BootName, ARRAY_SIZE (BootName), L"boot_b", 6) != EFI_SUCCESS)
     return FALSE;
   Boot = FindPart (BootName, &BootBytes);
   User = FindPart (UserName, &UserBytes);

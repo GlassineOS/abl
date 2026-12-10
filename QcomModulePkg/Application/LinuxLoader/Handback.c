@@ -1,22 +1,23 @@
 /* SPDX-License-Identifier: BSD-3-Clause */
 /*
- * GlassineOS hand-back: on the GlassineOS slot, start the GlassineOS loader
- * from the boot partition and act on its answer (GlassineOS/boot
+ * GlassineOS hand-back: on every normal start, whichever slot the GPT names
+ * active, start the GlassineOS loader from the boot partition and act on its
+ * answer (GlassineOS/boot
  * specs/012-device-boot-partition, docs/handback.md, docs/boot-partition.md
  * "The raw form", format 1). Only the raw form is read: the region table
  * (primary, else backup), then the region "loader". A partition in the FAT
  * form, or any doubt about the table, is the floor.
  *
  * The floor: every failure on the way returns HB_FLOOR, and the caller boots
- * boot_b exactly as without this code. No register is touched (no MMIO), no
+ * the GPT's active slot exactly as without this code. No register is touched (no MMIO), no
  * storage is written, nothing waits without an end except the loader itself,
  * which runs under a 30 s firmware watchdog.
  *
  * What the answer can do here: "recovery" sets the recovery boot (the
  * unsuffixed recovery partition, as a recovery request does). "other:android"
  * boots the Android slot (boot_a) at this start only; the caller does that
- * without writing a slot attribute (LinuxLoader.c). "baseline" and every
- * failure boot boot_b. "set:<id>" names a kernel set from the block-list
+ * without writing a slot attribute (LinuxLoader.c). "baseline" boots boot_b
+ * (GlassineOS), for this start only when slot _a is active (HandbackOnce). "set:<id>" names a kernel set from the block-list
  * hand-off (GlassineOS/boot docs/blocklist.md): Blocklist.c reads and checks
  * its image, and the caller boots that instead of boot_b's; a set that can't
  * be read or fails a check is the baseline. cmdline_add is ignored.
@@ -36,7 +37,7 @@
 /* The boot partition, found by its GPT name. On a table without it the loader
  * is never started. */
 STATIC CHAR16 HandbackPartName[] = L"glassine-boot";
-STATIC CHAR16 HandbackOptions[] = HB_LOAD_OPTIONS;
+STATIC CHAR16 HandbackOptions[] = HB_LOAD_OPTIONS HB_ACTIVE_WORD;
 
 #define HB_WATCHDOG_SECONDS 30
 
@@ -76,7 +77,7 @@ ReadAt (EFI_BLOCK_IO_PROTOCOL *BlkIo, UINT64 Offset, UINT64 Size,
 }
 
 HB_BOOT
-HandbackAsk (EFI_HANDLE ParentImage, BL_IMAGE *Set)
+HandbackAsk (EFI_HANDLE ParentImage, CHAR8 Active, BL_IMAGE *Set)
 {
   PartiSelectFilter Filter;
   HandleInfo Info[1];
@@ -101,6 +102,9 @@ HandbackAsk (EFI_HANDLE ParentImage, BL_IMAGE *Set)
   HB_BOOT Answer = HB_FLOOR;
 
   Set->Buffer = NULL;
+  /* The last character of HB_ACTIVE_WORD (before the zero). */
+  if (Active == 'a' || Active == 'b')
+    HandbackOptions[(ARRAY_SIZE (HandbackOptions)) - 2] = (CHAR16)Active;
   CHAR8 Id[17] = {0};
   CHAR8 SetRec[65] = {0};
 
@@ -114,19 +118,19 @@ HandbackAsk (EFI_HANDLE ParentImage, BL_IMAGE *Set)
                             BLK_IO_SEL_MATCH_PARTITION_LABEL,
                             &Filter, Info, &Count);
   if (Status != EFI_SUCCESS || Count != 1) {
-    DEBUG ((EFI_D_INFO, "glassine: no boot partition (%r, %u): boot_b\n",
+    DEBUG ((EFI_D_INFO, "glassine: no boot partition (%r, %u): floor\n",
             Status, Count));
     return HB_FLOOR;
   }
   BlkIo = Info[0].BlkIo;
   if (BlkIo == NULL || BlkIo->Media == NULL || !BlkIo->Media->MediaPresent ||
       BlkIo->Media->BlockSize == 0 || (4096 % BlkIo->Media->BlockSize) != 0) {
-    DEBUG ((EFI_D_ERROR, "glassine: boot partition unusable: boot_b\n"));
+    DEBUG ((EFI_D_ERROR, "glassine: boot partition unusable: floor\n"));
     return HB_FLOOR;
   }
   PartBytes = (BlkIo->Media->LastBlock + 1) * (UINT64)BlkIo->Media->BlockSize;
   if (PartBytes < 2 * HB_TABLE_SIZE) {
-    DEBUG ((EFI_D_ERROR, "glassine: boot partition too small: boot_b\n"));
+    DEBUG ((EFI_D_ERROR, "glassine: boot partition too small: floor\n"));
     return HB_FLOOR;
   }
 
@@ -141,7 +145,7 @@ HandbackAsk (EFI_HANDLE ParentImage, BL_IMAGE *Set)
     if (Table == NULL || !HandbackFindLoader (Table, PartBytes, FwCrc32,
                                               &RegionOff, &RegionSize)) {
       DEBUG ((EFI_D_INFO, "glassine: no region table with a loader on the "
-                          "boot partition: boot_b\n"));
+                          "boot partition: floor\n"));
       goto out;
     }
   }
@@ -150,13 +154,13 @@ HandbackAsk (EFI_HANDLE ParentImage, BL_IMAGE *Set)
   if (Header == NULL ||
       !HandbackCheckHeader (Header, RegionSize, FwCrc32, &ImageSize,
                             &ImageCrc)) {
-    DEBUG ((EFI_D_INFO, "glassine: no loader in the loader region: boot_b\n"));
+    DEBUG ((EFI_D_INFO, "glassine: no loader in the loader region: floor\n"));
     goto out;
   }
   Image = ReadAt (BlkIo, RegionOff + HB_HEADER_SIZE, ImageSize, &ImagePages);
   if (Image == NULL || FwCrc32 (Image, (UINTN)ImageSize) != ImageCrc) {
     DEBUG ((EFI_D_ERROR, "glassine: loader unreadable or its CRC fails: "
-                         "boot_b\n"));
+                         "floor\n"));
     goto out;
   }
 
@@ -166,7 +170,7 @@ HandbackAsk (EFI_HANDLE ParentImage, BL_IMAGE *Set)
                            DevicePathFromHandle (Info[0].Handle), Image,
                            (UINTN)ImageSize, &Child);
   if (EFI_ERROR (Status)) {
-    DEBUG ((EFI_D_ERROR, "glassine: LoadImage: %r: boot_b\n", Status));
+    DEBUG ((EFI_D_ERROR, "glassine: LoadImage: %r: floor\n", Status));
     if (Child != NULL)
       gBS->UnloadImage (Child); /* EFI_SECURITY_VIOLATION leaves a handle */
     goto out;
@@ -205,12 +209,12 @@ HandbackAsk (EFI_HANDLE ParentImage, BL_IMAGE *Set)
     break;
   case HB_SET:
     DEBUG ((EFI_D_INFO, "glassine: the loader asks for set %a\n", Id));
-    /* The floor for a set that can't be read or fails a check is boot_b. */
+    /* A set that can't be read or fails a check is the baseline, boot_b. */
     if (!BlocklistLoad (Id, SetRec, Set))
       Answer = HB_BASELINE;
     break;
   default:
-    DEBUG ((EFI_D_ERROR, "glassine: no valid answer (%r, %u bytes): boot_b\n",
+    DEBUG ((EFI_D_ERROR, "glassine: no valid answer (%r, %u bytes): floor\n",
             Status, ExitSize));
     break;
   }

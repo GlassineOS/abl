@@ -309,33 +309,39 @@ LinuxLoaderEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
     return Status;
   }
 
-  /* GlassineOS hand-back (GlassineOS/boot spec 012): on slot B
-   * only, after every way into fastboot or the recovery above, start the
-   * GlassineOS loader and let it ask for the recovery or for Android once.
-   * Android once = slot _a for this start only, in RAM (SetSlotOnce): no
-   * slot attribute is written, so the next start is slot B's again. Every
-   * other outcome, failures included, leaves both as they are: boot_b. */
+  /* GlassineOS hand-back (GlassineOS/boot spec 012): on every normal start
+   * of an A/B table, whichever slot the GPT names active, after every way
+   * into fastboot or the recovery above, start the GlassineOS loader; its
+   * answer decides (HandbackOnce). GlassineOS (baseline or a set) is slot _b,
+   * Android once is slot _a; a slot other than the active one is held in RAM
+   * for this start only (SetSlotOnce): no slot attribute is written, so the
+   * next start asks the loader again. No valid answer (no loader, a failure,
+   * a crash that returns) boots the active slot exactly as before. */
   if (MultiSlotBoot && !BootIntoFastboot && !BootIntoRecovery) {
     Slot HbSlot = GetCurrentSlotSuffix ();
+    CHAR8 HbActive = 0;
+    HB_BOOT HbAnswer;
+    HB_ONCE HbOnce;
 
+    if (HbSlot.Suffix[0] == L'_' && HbSlot.Suffix[2] == L'\0' &&
+        (HbSlot.Suffix[1] == L'a' || HbSlot.Suffix[1] == L'b'))
+      HbActive = (CHAR8)HbSlot.Suffix[1];
     HbSet.Buffer = NULL;
-    if (HbSlot.Suffix[0] == L'_' && HbSlot.Suffix[1] == L'b' &&
-        HbSlot.Suffix[2] == L'\0') {
-      switch (HandbackAsk (ImageHandle, &HbSet)) {
-      case HB_RECOVERY:
-        BootIntoRecovery = TRUE;
-        break;
-      case HB_SET:
-        /* HbSet holds the checked image of the set; it is booted below,
-         * through the call that boots boot_b's image. */
-        break;
-      case HB_ANDROID:
-        Status = SetSlotOnce (L"_a");
-        if (Status != EFI_SUCCESS)
-          DEBUG ((EFI_D_ERROR, "glassine: no slot _a (%r): boot_b\n", Status));
-        break;
-      default:
-        break;
+    HbAnswer = HandbackAsk (ImageHandle, HbActive, &HbSet);
+    if (HbAnswer == HB_RECOVERY)
+      BootIntoRecovery = TRUE;
+    HbOnce = HandbackOnce (HbAnswer, HbActive);
+    if (HbOnce != HB_ONCE_NONE) {
+      Status = SetSlotOnce (HbOnce == HB_ONCE_A ? L"_a" : L"_b");
+      if (Status != EFI_SUCCESS) {
+        /* A set is never booted with another slot's command line. */
+        DEBUG ((EFI_D_ERROR, "glassine: no slot for this start (%r): the "
+                             "active slot\n", Status));
+        if (HbSet.Buffer != NULL) {
+          gBS->FreePages ((EFI_PHYSICAL_ADDRESS)(UINTN)HbSet.Buffer,
+                          HbSet.Pages);
+          HbSet.Buffer = NULL;
+        }
       }
     }
   }
@@ -358,11 +364,13 @@ LinuxLoaderEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
     }
     Status = LoadImageAndAuth (&Info);
     if (Status != EFI_SUCCESS && GetSlotOnce (NULL)) {
-      /* The floor: Android once that can't be loaded is boot_b, as if the
-       * loader had answered the baseline. Nothing was written for it. What
-       * the failed load allocated is left to the firmware. */
-      DEBUG ((EFI_D_ERROR, "glassine: slot _a for this start failed: %r: "
-                           "boot_b\n", Status));
+      /* The floor: a slot for this start (Android once, or GlassineOS while
+       * _a is active) that can't be loaded is the active slot's boot, as if
+       * the loader had not answered; a set is dropped with it. Nothing was
+       * written for it. What the failed load allocated is left to the
+       * firmware. */
+      DEBUG ((EFI_D_ERROR, "glassine: the slot for this start failed: %r: "
+                           "the active slot\n", Status));
       ClearSlotOnce ();
       gBS->SetMem (&Info, sizeof (Info), 0);
       Info.MultiSlotBoot = MultiSlotBoot;
