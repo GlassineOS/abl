@@ -6,8 +6,9 @@ top. The [Note Air page](https://docs.glassine.org/devices/onyx-noteair/#boot-ch
 describes the boot chain and what each change is for. Upstream's files describe the
 EDK II tree itself.
 
-**Status:** this is what the Note Air runs. The tag below rebuilds the flashed image
-byte for byte.
+**Status:** this is what the Note Air runs (v3.7, since 2026-12-29). The commit under
+[Reproducing the flashed build](#reproducing-the-flashed-build) rebuilds the flashed
+image byte for byte.
 
 Written largely by AI agents and not reviewed by anyone who knows this bootloader well.
 None of it has been sent upstream (`Glassine-Upstream: not-submitted (unreviewed)` in
@@ -18,7 +19,7 @@ each commit).
 | Ref | What |
 |---|---|
 | `glassine/LA.UM.7.2.c25-12600-sdm660.0` | the default branch: the upstream tree, then GlassineOS's commits |
-| `LA.UM.7.2.c25-12600-sdm660.0-glassine2` | the build flashed on the Note Air now, v3.6: the loader on every normal start (see [Reproducing the flashed build](#reproducing-the-flashed-build)) |
+| `LA.UM.7.2.c25-12600-sdm660.0-glassine2` | the build flashed before v3.7, v3.6: the loader on every normal start (checksums in [Reproducing the flashed build](#reproducing-the-flashed-build)) |
 | `LA.UM.7.2.c25-12600-sdm660.0-glassine1` | the earlier flashed build, v3.2 (checksums in [Reproducing the flashed build](#reproducing-the-flashed-build)) |
 
 The first commit imports the upstream tree, without its history:
@@ -49,7 +50,7 @@ One commit per change, in this order:
 | LinuxLoader: Android once from the hand-back, no slot attribute written (branch `glassine/android-once`, on `glassine/handback`; flashed as v3.4) | the loader's start menu can start slot A's Android for one start (`boot=other:android`); the slot is held in RAM, no GPT attribute is written, so the next start is slot B's |
 | LinuxLoader: boot a block-list kernel set from the hand-back (branch `glassine/blocklist-set`, on `glassine/android-once`; flashed as v3.5) | `boot=set:<id>` boots the kernel image that the record in `boot_b` names (its extents on userdata, sha256 checked) through the path that boots `boot_b`'s image; any failure boots `boot_b`. FVMAIN_COMPACT 44,512 B free (was 46,832). `glassine/test-blocklist` |
 | LinuxLoader: start the GlassineOS loader on every normal start, whichever slot is active (branch `glassine/loader-every-start`, on `glassine/blocklist-set`; flashed as v3.6, tag `…-glassine2`) | the loader no longer runs on slot B only: a permanent switch to slot A can't lock it out. Its answer decides (`HandbackOnce`): GlassineOS (baseline, set) = slot B, for this start only when A is active; Android once = slot A; no valid answer = the GPT's active slot as without the loader. No GPT write on this path. Load options gain `glassine.active_slot=a\|b\|-`. `glassine/test-handback` covers the decision. FVMAIN_COMPACT 44,376 B free (was 44,512) |
-| LinuxLoader: the GlassineOS recovery from its own partition (branch `glassine/own-recovery`; **not flashed**) | the loader's `boot=recovery` starts the image in the partition `glassine-recovery`; without that partition, without an image header in it, or when it can't be loaded, `recovery` as before. The reboot reason, the boot control block and `oem reboot-recovery` never look at the new partition: they start `recovery`, which holds the other system's recovery (TWRP). An image that starts and then hangs isn't caught here: the cover at power-on, then `oem reboot-recovery`, still reaches `recovery` |
+| LinuxLoader: the GlassineOS recovery from its own partition (branch `glassine/own-recovery`, on `glassine/loader-every-start`; flashed as v3.7) | the loader's `boot=recovery` starts the image in the partition `glassine-recovery`; without that partition, without an image header in it, or when it can't be loaded, `recovery` as before. The reboot reason, the boot control block and `oem reboot-recovery` never look at the new partition: they start `recovery`, which holds the other system's recovery (TWRP). An image that starts and then hangs isn't caught here: the cover at power-on, then `oem reboot-recovery`, still reaches `recovery` |
 
 Each commit message says how the change can fail and the way back. Only the tag is
 build-tested: the commits before it were split by hand and haven't been built one by
@@ -93,26 +94,30 @@ is in this repository.
 
 Upstream prints the build date and time (`__DATE__`, `__TIME__`) in "Loader Build Info"
 and "Fastboot Build Info", so two builds of the same commit differ in those bytes.
-`--stamps` sets them. With the stamps of the flashed build, the tag builds the flashed
-image byte for byte:
+`--stamps` sets them. With the stamps of the flashed build, this commit (v3.7, no tag
+yet) builds the flashed image byte for byte:
 
 ```sh
-git checkout LA.UM.7.2.c25-12600-sdm660.0-glassine2
+git checkout f103e5e9160c5b47c4993cdbd23d0301661414d8
 glassine/build --stamps "Jun  3 2026 15:38:04" "Mar 30 2026 16:48:45"
 ```
 
 | File | sha256 |
 |---|---|
-| `abl-unsigned.elf` | `8b0f8a2e3c3d31755ee564bd56fb82d40061be09958ee07e8ab6163c79596579` |
-| `abl.elf` | `f41f6cbfd4dfac8ab8030107479dac55084b8597eb3c018ea3bf6d8bb447b180` |
+| `abl-unsigned.elf` | `536a415172cb646c3e657e60f7e204df8e00f9e859bb7961c6d27103dca0ad21` |
+| `abl.elf` | `a8a976fc8c056cdc939ff2a02fce0f779f7580cb182c613edfbe31eeb59139be` |
 
-The earlier flashed build (v3.2) is the tag `…-glassine1`; with the same command its
+The build before it (v3.6) is the tag `…-glassine2`; with the same command its
+`abl-unsigned.elf` is `8b0f8a2e3c3d31755ee564bd56fb82d40061be09958ee07e8ab6163c79596579`
+and its `abl.elf` is `f41f6cbfd4dfac8ab8030107479dac55084b8597eb3c018ea3bf6d8bb447b180`.
+
+An earlier flashed build (v3.2) is the tag `…-glassine1`; with the same command its
 `abl-unsigned.elf` is `dcb234f4dc4e0b217c3c9d312cb2f167460ea1c3a78ca7c9b122921ab95a369a`
 and its `abl.elf` is `348be699ae2b5c58a4953e003cc8b2e0b7cc3601375aadadfb9676b4c3092183`.
 The two stamps differ because that build compiled FastbootLib in an earlier, incremental
 build.
 
-Between them, v3.3 (hand-back, `abl.elf` `ec947085…`), v3.4 (Android once, `bb5710ed…`)
+Between v3.2 and v3.6, v3.3 (hand-back, `abl.elf` `ec947085…`), v3.4 (Android once, `bb5710ed…`)
 and v3.5 (block-list set, `27edcd68…`) were flashed too; their commits are reachable
 through the merge commits of their pull requests.
 
@@ -162,8 +167,8 @@ bytes), only `LinuxLoader.obj`, `Handback.obj`, `HandbackParse.obj`, `Blocklist.
 `LinuxLoader.lib` differ; every other object (BootLib, avb, FastbootLib included) is
 byte-identical.
 
-The `glassine/own-recovery` branch (the GlassineOS recovery's own partition, not flashed)
-at the commit that adds it, with the same stamps: `FVMAIN` 327,872 / 327,856 / 16,
+The `glassine/own-recovery` branch (the GlassineOS recovery's own partition, flashed as
+v3.7) at the commit that adds it, with the same stamps: `FVMAIN` 327,872 / 327,856 / 16,
 `FVMAIN_COMPACT` 139,264 / 95,016 / 44,248 (128 bytes more than
 `glassine/loader-every-start`); `abl-unsigned.elf` sha256
 `536a415172cb646c3e657e60f7e204df8e00f9e859bb7961c6d27103dca0ad21`, `abl.elf` sha256
