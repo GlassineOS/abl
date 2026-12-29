@@ -19,6 +19,7 @@ each commit).
 | Ref | What |
 |---|---|
 | `glassine/LA.UM.7.2.c25-12600-sdm660.0` | the default branch: the upstream tree, then GlassineOS's commits |
+| `LA.UM.7.2.c25-12600-sdm660.0-glassine3` | the flashed build, v3.7: starts the GlassineOS recovery from its own partition (checksums in [Reproducing the flashed build](#reproducing-the-flashed-build)) |
 | `LA.UM.7.2.c25-12600-sdm660.0-glassine2` | the build flashed before v3.7, v3.6: the loader on every normal start (checksums in [Reproducing the flashed build](#reproducing-the-flashed-build)) |
 | `LA.UM.7.2.c25-12600-sdm660.0-glassine1` | the earlier flashed build, v3.2 (checksums in [Reproducing the flashed build](#reproducing-the-flashed-build)) |
 
@@ -94,11 +95,11 @@ is in this repository.
 
 Upstream prints the build date and time (`__DATE__`, `__TIME__`) in "Loader Build Info"
 and "Fastboot Build Info", so two builds of the same commit differ in those bytes.
-`--stamps` sets them. With the stamps of the flashed build, this commit (v3.7, no tag
-yet) builds the flashed image byte for byte:
+`--stamps` sets them. With the stamps of the flashed build, the tag `…-glassine3` (v3.7)
+builds the flashed image byte for byte:
 
 ```sh
-git checkout f103e5e9160c5b47c4993cdbd23d0301661414d8
+git checkout LA.UM.7.2.c25-12600-sdm660.0-glassine3
 glassine/build --stamps "Jun  3 2026 15:38:04" "Mar 30 2026 16:48:45"
 ```
 
