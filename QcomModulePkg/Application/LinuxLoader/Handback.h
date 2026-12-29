@@ -45,6 +45,12 @@ typedef enum {
  * (HandbackOnce); a loader may log it or tell the system. */
 #define HB_ACTIVE_WORD  L" glassine.active_slot=-"
 
+/* What boot=recovery starts (LinuxLoader.c): the GlassineOS recovery, in a
+ * partition of its own. Without the partition, or without an image in it, the
+ * unsuffixed `recovery` partition, which every other recovery request starts
+ * always (it holds the other system's recovery). */
+#define HB_RECOVERY_PARTITION L"glassine-recovery"
+
 typedef UINT32 (*HB_CRC32) (CONST UINT8 *Data, UINTN Size);
 
 /* The region "loader" from one copy of the region table, which must be valid
@@ -77,7 +83,8 @@ HandbackParse (CONST UINT8 *Data, UINTN Size, HB_CRC32 Crc, CHAR8 Id[17],
  * decides, the GPT only decides when there is no answer:
  *   HB_FLOOR (no valid answer)   HB_ONCE_NONE: the GPT's slot, as before the
  *                                loader (FindBootableSlot)
- *   HB_RECOVERY                  HB_ONCE_NONE: the recovery partition
+ *   HB_RECOVERY                  HB_ONCE_NONE: HB_RECOVERY_PARTITION, else
+ *                                the recovery partition
  *   HB_BASELINE, HB_SET          GlassineOS = slot _b: HB_ONCE_NONE when _b is
  *                                active (FindBootableSlot, as v3.5), else
  *                                HB_ONCE_B (no attribute written)

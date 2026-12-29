@@ -13,8 +13,9 @@
  * storage is written, nothing waits without an end except the loader itself,
  * which runs under a 30 s firmware watchdog.
  *
- * What the answer can do here: "recovery" sets the recovery boot (the
- * unsuffixed recovery partition, as a recovery request does). "other:android"
+ * What the answer can do here: "recovery" sets the recovery boot, of
+ * the image in the partition glassine-recovery when there is one, else of the
+ * unsuffixed recovery partition, as a recovery request does (LinuxLoader.c). "other:android"
  * boots the Android slot (boot_a) at this start only; the caller does that
  * without writing a slot attribute (LinuxLoader.c). "baseline" boots boot_b
  * (GlassineOS), for this start only when slot _a is active (HandbackOnce). "set:<id>" names a kernel set from the block-list

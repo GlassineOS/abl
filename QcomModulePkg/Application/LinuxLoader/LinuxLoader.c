@@ -160,6 +160,7 @@ LinuxLoaderEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
   /* MultiSlot Boot */
   BOOLEAN MultiSlotBoot;
   BL_IMAGE HbSet = {NULL, 0, 0};
+  BOOLEAN HbOwnRecovery = FALSE;
 
   DEBUG ((EFI_D_INFO, "Loader Build Info: %a %a\n", __DATE__, __TIME__));
   DEBUG ((EFI_D_VERBOSE, "LinuxLoader Load Address to debug ABL: 0x%llx\n",
@@ -328,8 +329,13 @@ LinuxLoaderEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
       HbActive = (CHAR8)HbSlot.Suffix[1];
     HbSet.Buffer = NULL;
     HbAnswer = HandbackAsk (ImageHandle, HbActive, &HbSet);
-    if (HbAnswer == HB_RECOVERY)
+    /* Only the loader's answer asks for the GlassineOS recovery. Every other
+     * way in (the reboot reason, the boot control block, fastboot) has set
+     * BootIntoRecovery above and starts the partition `recovery`. */
+    if (HbAnswer == HB_RECOVERY) {
       BootIntoRecovery = TRUE;
+      HbOwnRecovery = TRUE;
+    }
     HbOnce = HandbackOnce (HbAnswer, HbActive);
     if (HbOnce != HB_ONCE_NONE) {
       Status = SetSlotOnce (HbOnce == HB_ONCE_A ? L"_a" : L"_b");
@@ -362,7 +368,37 @@ LinuxLoaderEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
       Info.Images[0].Name = "boot";
       Info.NumLoadedImages = 1;
     }
+    if (HbOwnRecovery) {
+      /* The GlassineOS recovery, in its own partition. Read here and handed
+       * over as a set is, so that LoadImageAndAuth skips its partition read.
+       * No such partition, or no whole image header in it: nothing is handed
+       * over, and LoadImageAndAuth reads `recovery` as for any other recovery
+       * start. */
+      VOID *RecBuf = NULL;
+      UINT32 RecSize = 0;
+
+      Status = LoadImage (TRUE, HB_RECOVERY_PARTITION, &RecBuf, &RecSize);
+      if (Status == EFI_SUCCESS && RecBuf != NULL && RecSize != 0) {
+        Info.Images[0].ImageBuffer = RecBuf;
+        Info.Images[0].ImageSize = RecSize;
+        Info.Images[0].Name = "recovery";
+        Info.NumLoadedImages = 1;
+      } else {
+        DEBUG ((EFI_D_ERROR, "glassine: no recovery in %s (%r): the partition "
+                             "recovery\n", HB_RECOVERY_PARTITION, Status));
+        HbOwnRecovery = FALSE;
+      }
+    }
     Status = LoadImageAndAuth (&Info);
+    if (Status != EFI_SUCCESS && HbOwnRecovery) {
+      DEBUG ((EFI_D_ERROR, "glassine: %s failed: %r: the partition recovery\n",
+              HB_RECOVERY_PARTITION, Status));
+      gBS->SetMem (&Info, sizeof (Info), 0);
+      Info.MultiSlotBoot = MultiSlotBoot;
+      Info.BootIntoRecovery = BootIntoRecovery;
+      Info.BootReasonAlarm = BootReasonAlarm;
+      Status = LoadImageAndAuth (&Info);
+    }
     if (Status != EFI_SUCCESS && GetSlotOnce (NULL)) {
       /* The floor: a slot for this start (Android once, or GlassineOS while
        * _a is active) that can't be loaded is the active slot's boot, as if

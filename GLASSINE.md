@@ -49,6 +49,7 @@ One commit per change, in this order:
 | LinuxLoader: Android once from the hand-back, no slot attribute written (branch `glassine/android-once`, on `glassine/handback`; flashed as v3.4) | the loader's start menu can start slot A's Android for one start (`boot=other:android`); the slot is held in RAM, no GPT attribute is written, so the next start is slot B's |
 | LinuxLoader: boot a block-list kernel set from the hand-back (branch `glassine/blocklist-set`, on `glassine/android-once`; flashed as v3.5) | `boot=set:<id>` boots the kernel image that the record in `boot_b` names (its extents on userdata, sha256 checked) through the path that boots `boot_b`'s image; any failure boots `boot_b`. FVMAIN_COMPACT 44,512 B free (was 46,832). `glassine/test-blocklist` |
 | LinuxLoader: start the GlassineOS loader on every normal start, whichever slot is active (branch `glassine/loader-every-start`, on `glassine/blocklist-set`; flashed as v3.6, tag `…-glassine2`) | the loader no longer runs on slot B only: a permanent switch to slot A can't lock it out. Its answer decides (`HandbackOnce`): GlassineOS (baseline, set) = slot B, for this start only when A is active; Android once = slot A; no valid answer = the GPT's active slot as without the loader. No GPT write on this path. Load options gain `glassine.active_slot=a\|b\|-`. `glassine/test-handback` covers the decision. FVMAIN_COMPACT 44,376 B free (was 44,512) |
+| LinuxLoader: the GlassineOS recovery from its own partition (branch `glassine/own-recovery`; **not flashed**) | the loader's `boot=recovery` starts the image in the partition `glassine-recovery`; without that partition, without an image header in it, or when it can't be loaded, `recovery` as before. The reboot reason, the boot control block and `oem reboot-recovery` never look at the new partition: they start `recovery`, which holds the other system's recovery (TWRP). An image that starts and then hangs isn't caught here: the cover at power-on, then `oem reboot-recovery`, still reaches `recovery` |
 
 Each commit message says how the change can fail and the way back. Only the tag is
 build-tested: the commits before it were split by hand and haven't been built one by
@@ -160,6 +161,14 @@ in two builds. Against a rebuild of `glassine/blocklist-set` (`27edcd68…`, the
 bytes), only `LinuxLoader.obj`, `Handback.obj`, `HandbackParse.obj`, `Blocklist.obj` and
 `LinuxLoader.lib` differ; every other object (BootLib, avb, FastbootLib included) is
 byte-identical.
+
+The `glassine/own-recovery` branch (the GlassineOS recovery's own partition, not flashed)
+at the commit that adds it, with the same stamps: `FVMAIN` 327,872 / 327,856 / 16,
+`FVMAIN_COMPACT` 139,264 / 95,016 / 44,248 (128 bytes more than
+`glassine/loader-every-start`); `abl-unsigned.elf` sha256
+`536a415172cb646c3e657e60f7e204df8e00f9e859bb7961c6d27103dca0ad21`, `abl.elf` sha256
+`a8a976fc8c056cdc939ff2a02fce0f779f7580cb182c613edfbe31eeb59139be`, the same in two
+builds.
 
 `FVMAIN` is sized to fit what it holds, so its 16 free bytes are alignment padding, not
 a limit. A build with 8 KiB of data added to `LinuxLoader` gave an `FVMAIN` of 319,680
